@@ -1,0 +1,23 @@
+# russus app icon: 16x16 pixel art (design "B4").
+# This file is the only source of the icon. build.rs scales it up
+# pixel-for-pixel and generates russus.ico (Windows) and a PNG (Linux/macOS).
+#
+# Palette:  . transparent   k outline  #16181C   g metal       #CDD1D6
+#           G metal shadow  #979DA4    h hole    #4A4F57       b body #2B2F36
+#           B body light    #3B414A    y bolt    #F5A524
+....kkkkkkkk....
+....kggggggk....
+....kghgghGk....
+....kGGGGGGk....
+...kkkkkkkkkk...
+..kBbbbbbbbbbk..
+..kBbbbbbyybbk..
+..kBbbbbyykbbk..
+..kBbbbyykbbbk..
+..kBbbyyyyyybk..
+..kBbbkkkyykbk..
+..kBbbbbyykbbk..
+..kBbbbyykbbbk..
+..kBbhbykbbbbk..
+..kBbbbbbbbbbk..
+...kkkkkkkkkk...
