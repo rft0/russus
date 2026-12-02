@@ -1,0 +1,128 @@
+# Builds the three downloads the website links to and, for a version tag,
+# publishes them as a GitHub release:
+#
+#   git tag v0.1.0 && git push origin v0.1.0
+#
+# "Run workflow" (workflow_dispatch) only builds them and keeps them as
+# workflow artifacts, without creating a release.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: windows
+            os: windows-latest
+            asset: russus-windows-x64.exe
+          - name: linux
+            os: ubuntu-24.04
+            asset: russus-linux-x64.tar.gz
+          - name: macos
+            os: macos-latest
+            asset: russus-macos.dmg
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Rust toolchain
+        shell: bash
+        run: |
+          rustup update stable --no-self-update
+          rustup default stable
+
+      - name: Build (Windows)
+        if: matrix.name == 'windows'
+        shell: bash
+        run: |
+          cargo build --release -p russus
+          mkdir dist
+          cp target/release/russus.exe "dist/${{ matrix.asset }}"
+
+      - name: Build (Linux)
+        if: matrix.name == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-4-dev
+          cargo build --release -p russus
+          mkdir -p dist/russus
+          cp target/release/russus LICENSE README.md dist/russus/
+          tar -czf "dist/${{ matrix.asset }}" -C dist russus
+
+      - name: Build (macOS, universal)
+        if: matrix.name == 'macos'
+        run: |
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          cargo build --release -p russus --target aarch64-apple-darwin
+          cargo build --release -p russus --target x86_64-apple-darwin
+
+          app=dist/russus.app
+          mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+          lipo -create -output "$app/Contents/MacOS/russus" \
+            target/aarch64-apple-darwin/release/russus target/x86_64-apple-darwin/release/russus
+
+          # App icon from the pixel-art PNGs build.rs generated.
+          out=$(dirname "$(find target/aarch64-apple-darwin/release/build -name icon-1024.png | head -1)")
+          set=icon.iconset
+          mkdir "$set"
+          for s in 16 32 128 256 512; do
+            cp "$out/icon-$s.png" "$set/icon_${s}x${s}.png"
+            cp "$out/icon-$((s * 2)).png" "$set/icon_${s}x${s}@2x.png"
+          done
+          iconutil -c icns "$set" -o "$app/Contents/Resources/russus.icns"
+
+          version="${GITHUB_REF_NAME#v}"
+          [[ "$GITHUB_REF" == refs/tags/* ]] || version="0.0.0"
+          cat > "$app/Contents/Info.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleName</key><string>russus</string>
+            <key>CFBundleDisplayName</key><string>russus</string>
+            <key>CFBundleIdentifier</key><string>io.github.rft0.russus</string>
+            <key>CFBundleExecutable</key><string>russus</string>
+            <key>CFBundleIconFile</key><string>russus</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>CFBundleShortVersionString</key><string>$version</string>
+            <key>CFBundleVersion</key><string>$version</string>
+            <key>LSMinimumSystemVersion</key><string>11.0</string>
+            <key>NSHighResolutionCapable</key><true/>
+          </dict>
+          </plist>
+          EOF
+          # Not notarized: ad-hoc signature only (required for Apple Silicon).
+          codesign --force --deep --sign - "$app"
+          hdiutil create -volname russus -srcfolder "$app" -ov -format UDZO "dist/${{ matrix.asset }}"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.asset }}
+          path: dist/${{ matrix.asset }}
+          if-no-files-found: error
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -l dist
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --repo "$GITHUB_REPOSITORY" --title "russus ${GITHUB_REF_NAME#v}" --generate-notes

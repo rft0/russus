@@ -2,7 +2,8 @@
 //! Windows, embeds it plus the application manifest into the executable.
 //!
 //! Outputs in OUT_DIR:
-//! - `icon-256.png`  used at runtime by the GTK and AppKit front ends
+//! - `icon-<size>.png` (16-1024); 256 is used at runtime by the GTK and
+//!   AppKit front ends, the rest by the release workflow for the macOS .icns
 //! - `russus.ico`    Windows icon with nearest-neighbour scaled sizes
 
 use std::fs;
@@ -159,7 +160,11 @@ fn main() {
     println!("cargo:rerun-if-changed={}", manifest.display());
 
     let px = load_pixels(&icon_src);
-    fs::write(out_dir.join("icon-256.png"), png(&scale(&px, 256), 256)).unwrap();
+    // icon-256.png is embedded by the GTK and AppKit front ends; the full set
+    // (16-1024) is used by the release workflow to build the macOS .icns.
+    for size in [16, 32, 64, 128, 256, 512, 1024] {
+        fs::write(out_dir.join(format!("icon-{size}.png")), png(&scale(&px, size), size)).unwrap();
+    }
 
     if std::env::var("CARGO_CFG_WINDOWS").is_ok() {
         let ico_path = out_dir.join("russus.ico");
