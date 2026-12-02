@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>russus</title>
+<meta name="description" content="Make a bootable Windows USB drive from Windows, Linux or macOS.">
+<link rel="icon" type="image/png" href="img/icon-32.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+
+<header>
+  <img class="icon" src="img/icon-64.png" alt="" width="32" height="32">
+  <h1>russus</h1>
+</header>
+
+<p class="lead">Make a bootable Windows USB drive from Windows, Linux or macOS.</p>
+
+<p>Pick a USB drive and a Windows 10 or 11 ISO, click Start. russus partitions and formats the drive, copies the installer and splits <code>install.wim</code> when it's too big for FAT32. It can also skip the Windows 11 TPM, Secure Boot and online account checks.</p>
+
+<picture>
+  <source srcset="img/screenshot-dark.png" media="(prefers-color-scheme: dark)">
+  <img class="shot" src="img/screenshot-light.png" alt="The russus window with a Windows 11 image selected" width="550" height="673">
+</picture>
+
+<h2>Download</h2>
+
+<p class="note">Not released yet. <a href="https://github.com/rft0/russus/releases">All releases</a></p>
+
+<table>
+  <tr><td>Windows x64</td><td><a class="file" href="https://github.com/rft0/russus/releases/latest/download/russus-windows-x64.exe">russus-windows-x64.exe</a></td></tr>
+  <tr><td>Linux x64</td><td><a class="file" href="https://github.com/rft0/russus/releases/latest/download/russus-linux-x64.tar.gz">russus-linux-x64.tar.gz</a></td></tr>
+  <tr><td>macOS</td><td><a class="file" href="https://github.com/rft0/russus/releases/latest/download/russus-macos.dmg">russus-macos.dmg</a></td></tr>
+</table>
+
+<h2>Usage</h2>
+
+<ol>
+  <li>Plug in a USB drive of 8 GB or more. Everything on it will be erased.</li>
+  <li>Open russus and pick the drive under Device.</li>
+  <li>Click Select and choose a Windows ISO, or drop the file onto the window.</li>
+  <li>Change the Windows options if you want, then click Start.</li>
+  <li>Confirm, enter your administrator password, and wait until the status says Done.</li>
+</ol>
+
+</main>
+
+<footer>
+  <a href="https://github.com/rft0/russus">Source on GitHub</a> · GPL-3.0
+</footer>
+</body>
+</html>
