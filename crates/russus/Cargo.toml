@@ -4,6 +4,7 @@ description = "Make bootable Windows USB drives from Windows, Linux and macOS"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 
 [dependencies]
 russus-core = { path = "../russus-core" }
