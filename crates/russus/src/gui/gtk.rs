@@ -21,6 +21,7 @@ struct Ui {
     select: gtk::Button,
     summary: gtk::Label,
     scheme: gtk::ComboBoxText,
+    target: gtk::Entry,
     label: gtk::Entry,
     verify: gtk::CheckButton,
     show_all: gtk::CheckButton,
@@ -171,7 +172,7 @@ fn build(app: &gtk::Application, open: Option<PathBuf>) {
         scheme.append_text(name);
     }
     scheme.set_active(Some(0));
-    let target = gtk::Entry::builder().text(text::TARGET_UEFI).editable(false).can_focus(false).build();
+    let target = gtk::Entry::builder().text(text::TARGET_BIOS_UEFI).editable(false).can_focus(false).build();
     let label = gtk::Entry::builder().max_length(11).build();
     let verify = gtk::CheckButton::with_label(text::VERIFY);
     let show_all = gtk::CheckButton::with_label(text::SHOW_ALL);
@@ -249,6 +250,7 @@ fn build(app: &gtk::Application, open: Option<PathBuf>) {
             select,
             summary,
             scheme,
+            target,
             label,
             verify,
             show_all,
@@ -326,6 +328,12 @@ fn refresh_drives(st: &S, force: bool) {
     update_enabled(st);
 }
 
+/// "Target system" follows the partition scheme and the image.
+fn update_target(st: &S) {
+    let i = st.ui.scheme.active().unwrap_or(0) as usize;
+    st.ui.target.set_text(st.ctl.borrow().target_system(i));
+}
+
 fn update_enabled(st: &S) {
     let u = &st.ui;
     let ctl = st.ctl.borrow();
@@ -357,6 +365,7 @@ fn load_image(st: &S, path: PathBuf) {
         st.ui.summary.set_text(&ctl.image_summary());
         st.ui.label.set_text(&ctl.default_label());
     }
+    update_target(st);
     update_enabled(st);
     if let Err(e) = r {
         alert(st, gtk::MessageType::Error, &e, |_| {});
@@ -399,6 +408,10 @@ fn connect(st: &S) {
     {
         let st = st.clone();
         u.local_user.connect_toggled(move |_| update_enabled(&st));
+    }
+    {
+        let st = st.clone();
+        u.scheme.connect_changed(move |_| update_target(&st));
     }
     {
         let st = st.clone();

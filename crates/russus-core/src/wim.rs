@@ -143,6 +143,19 @@ fn read_blob_table<R: Read + Seek>(r: &mut R, info: &WimInfo) -> Result<Vec<Blob
     Ok(buf.chunks_exact(ENTRY_SIZE).map(BlobEntry::parse).collect())
 }
 
+/// Whether [`split`] can handle this file: a single-part, non-pipable WIM
+/// with no solid-compressed resources (solid ESDs can't be cut apart).
+pub fn can_split<R: Read + Seek>(r: &mut R) -> bool {
+    let Ok(info) = read_header(r) else { return false };
+    if info.total_parts != 1 || info.part_number != 1 {
+        return false;
+    }
+    match read_blob_table(r, &info) {
+        Ok(entries) => !entries.iter().any(|e| e.res.flags & RES_FLAG_SOLID != 0),
+        Err(_) => false,
+    }
+}
+
 /// One copied byte range, used for verification.
 #[derive(Clone, Copy, Debug)]
 pub struct Moved {

@@ -7,9 +7,11 @@
 //! 3. [`writer::write_image`] partitions, formats FAT32, copies files and
 //!    splits `install.wim` when it is larger than FAT32 allows.
 
+pub mod bios;
 pub mod blockio;
 pub mod drive;
 pub mod error;
+pub mod exfat;
 pub mod image;
 pub mod partition;
 pub mod udf;

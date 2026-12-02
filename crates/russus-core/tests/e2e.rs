@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use russus_core::blockio::{BlockCache, ImageFile, Slice};
-use russus_core::image::{self, Kind};
+use russus_core::image::{self, Kind, Layout};
 use russus_core::partition::Scheme;
 use russus_core::unattend::Tweaks;
 use russus_core::writer::{self, Event, Options};
@@ -26,7 +26,13 @@ fn write_iso_to_image_file() {
         .unwrap_or_else(|_| std::env::temp_dir().join("russus-e2e.img"));
     let scheme: Scheme = std::env::var("RUSSUS_TEST_SCHEME").unwrap_or("gpt".into()).parse().unwrap();
 
-    let info = image::inspect(iso.as_ref()).expect("inspect");
+    let mut info = image::inspect(iso.as_ref()).expect("inspect");
+    let force_exfat = std::env::var("RUSSUS_TEST_LAYOUT").as_deref() == Ok("exfat");
+    if force_exfat {
+        if let Kind::Windows(w) = &mut info.kind {
+            w.layout = Layout::ExFat { file: w.install_image.clone() };
+        }
+    }
     println!("{}", info.summary());
     let size = 16u64 << 30;
     let mut dev = ImageFile::create(&out, size).expect("create image");
@@ -56,6 +62,10 @@ fn write_iso_to_image_file() {
     .expect("write");
     println!("finished in {:.1}s", t.elapsed().as_secs_f64());
 
+    if force_exfat {
+        // Checked separately with fsck.exfat and by booting it.
+        return;
+    }
     // Independently re-open the result: partition table + FAT32 contents.
     let dev = ImageFile::open(&out).unwrap();
     let mut cache = BlockCache::new(dev);
@@ -90,7 +100,7 @@ fn write_iso_to_image_file() {
     }
     assert!(root.open_file("autounattend.xml").is_ok());
     assert!(root.open_file("efi/boot/bootx64.efi").is_ok() || root.open_file("efi/boot/bootaa64.efi").is_ok());
-    if w.needs_split {
+    if w.needs_split() {
         let mut parts = Vec::new();
         for e in root.open_dir("sources").unwrap().iter() {
             let e = e.unwrap();

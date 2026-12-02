@@ -50,6 +50,7 @@ pub mod text {
     pub const PARTITION_SCHEME: &str = "Partition scheme";
     pub const TARGET_SYSTEM: &str = "Target system";
     pub const TARGET_UEFI: &str = "UEFI (non CSM)";
+    pub const TARGET_BIOS_UEFI: &str = "BIOS or UEFI";
     pub const VOLUME_LABEL: &str = "Volume label";
     pub const VERIFY: &str = "Verify after writing";
     pub const SHOW_ALL: &str = "List non-removable drives";
@@ -212,7 +213,24 @@ impl Controller {
         if !drive.removable {
             q = format!("This is NOT a removable drive.\n\n{q}");
         }
+        if let Kind::Windows(w) = &image.kind {
+            if w.needs_exfat() {
+                q += "\n\nNote: this image has a file larger than 4 GB that can't be split, so the drive will use exFAT. \
+                      To boot from it, Secure Boot must be turned off on the target PC.";
+            }
+        }
         Ok((job, q))
+    }
+
+    /// What the drive will boot on. MBR drives also get a legacy BIOS boot
+    /// loader, except for images that need exFAT (Windows can't boot from
+    /// exFAT on BIOS).
+    pub fn target_system(&self, scheme: usize) -> &'static str {
+        let exfat = matches!(&self.image, Some(ImageInfo { kind: Kind::Windows(w), .. }) if w.needs_exfat());
+        match SCHEMES.get(scheme).map(|s| s.1) {
+            Some(Scheme::Mbr) if !exfat => text::TARGET_BIOS_UEFI,
+            _ => text::TARGET_UEFI,
+        }
     }
 
     pub fn start(&mut self, job: Job) -> Result<(), String> {

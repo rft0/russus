@@ -345,6 +345,7 @@ struct Ui {
     select: HWND,
     summary: HWND,
     scheme: HWND,
+    target: HWND,
     label: HWND,
     verify: HWND,
     show_all: HWND,
@@ -394,6 +395,12 @@ impl App {
         }
     }
 
+    /// "Target system" follows the partition scheme.
+    fn update_target(&mut self) {
+        let scheme = unsafe { SendMessageW(self.ui.scheme, CB_GETCURSEL, 0, 0) };
+        set_text(self.ui.target, self.ctl.target_system(scheme.max(0) as usize));
+    }
+
     fn refresh_drives(&mut self) {
         let f = self.form();
         let sel = self.ctl.refresh_drives(f.show_all, f.drive);
@@ -415,6 +422,7 @@ impl App {
         set_text(self.ui.image, &self.ctl.image_path().map(|p| p.display().to_string()).unwrap_or_default());
         set_text(self.ui.summary, &self.ctl.image_summary());
         set_text(self.ui.label, &self.ctl.default_label());
+        self.update_target();
         self.update_enabled();
     }
 
@@ -610,6 +618,9 @@ unsafe extern "system" fn wnd_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
                     if let Some(p) = open_file_dialog(h) {
                         load_image(p);
                     }
+                }
+                (ID_SCHEME, CBN_SELCHANGE) => {
+                    with_app(|a| a.update_target());
                 }
                 (ID_LOCAL_USER, BN_CLICKED) | (ID_DEVICE, CBN_SELCHANGE) => {
                     with_app(|a| a.update_enabled());
@@ -840,7 +851,7 @@ pub fn run() {
         b.label(text::PARTITION_SCHEME, ix, 140, half);
         b.label(text::TARGET_SYSTEM, ix + half + 16, 140, half);
         let scheme = b.combo(ix, 160, half, ID_SCHEME);
-        b.edit(text::TARGET_UEFI, ix + half + 16, 160, half, 0, true);
+        let target = b.edit(text::TARGET_BIOS_UEFI, ix + half + 16, 160, half, 0, true);
         b.label(text::VOLUME_LABEL, ix, 186, half);
         let label = b.edit("", ix, 206, half, ID_LABEL, false);
         let verify = b.check(text::VERIFY, ix + half + 16, 196, half, ID_VERIFY);
@@ -894,6 +905,7 @@ pub fn run() {
             status,
             start,
             close,
+            target,
             marquee: false,
         };
         APP.with(|a| *a.borrow_mut() = Some(App { ui, ctl: Controller::new() }));

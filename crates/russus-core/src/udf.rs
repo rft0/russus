@@ -57,11 +57,20 @@ impl Entry {
     }
 }
 
+/// A partition as seen through the logical volume's partition maps.
+enum Part {
+    /// Blocks map directly onto the image, starting at this byte offset.
+    Physical(u64),
+    /// UDF 2.5+: blocks are positions inside the "metadata file", whose
+    /// extents say where they really are in the image.
+    Metadata(Vec<Extent>),
+}
+
 pub struct Udf<R: Read + Seek> {
     r: R,
     block: u64,
-    /// partition reference number -> byte offset of partition start
-    part_starts: Vec<u64>,
+    /// indexed by partition reference number
+    parts: Vec<Part>,
     root: LongAd,
     pub volume_id: String,
 }
@@ -150,7 +159,9 @@ impl<R: Read + Seek> Udf<R> {
         let fsd_ad = long_ad(&lvd, 248);
         let n_maps = u32le(&lvd, 268) as usize;
 
-        let mut part_starts = Vec::new();
+        let mut parts = Vec::new();
+        // (partition reference, metadata file block, metadata mirror file block)
+        let mut metadata_maps = Vec::new();
         let mut p = 440;
         for _ in 0..n_maps {
             if p + 2 > lvd.len() {
@@ -162,7 +173,7 @@ impl<R: Read + Seek> Udf<R> {
                 2 => {
                     let ident = &lvd[p + 5..p + 28];
                     if ident.starts_with(b"*UDF Metadata Partition") {
-                        return Err(udf_err("UDF 2.5+ metadata partitions are not supported yet"));
+                        metadata_maps.push((parts.len(), u32le(&lvd, p + 40), u32le(&lvd, p + 44)));
                     }
                     u16le(&lvd, p + 38)
                 }
@@ -173,14 +184,24 @@ impl<R: Read + Seek> Udf<R> {
                 .find(|(n, _)| *n == number)
                 .map(|(_, s)| *s as u64 * SECTOR)
                 .ok_or_else(|| udf_err(format!("partition {number} not found")))?;
-            part_starts.push(start);
+            parts.push(Part::Physical(start));
             p += len.max(6);
         }
-        if part_starts.is_empty() {
+        if parts.is_empty() {
             return Err(udf_err("no partitions"));
         }
 
-        let mut udf = Udf { r, block, part_starts, root: fsd_ad, volume_id };
+        let mut udf = Udf { r, block, parts, root: fsd_ad, volume_id };
+        // The metadata file lives in the physical partition the map refers to
+        // (still `Physical` at this point); once read, the map is switched to it.
+        for (idx, main, mirror) in metadata_maps {
+            let read = |udf: &mut Self, lbn| udf.read_icb(LongAd { lbn, part: idx as u16 });
+            let (_, _, extents, embedded) = read(&mut udf, main).or_else(|_| read(&mut udf, mirror))?;
+            if embedded.is_some() || extents.is_empty() {
+                return Err(udf_err("unsupported UDF metadata file layout"));
+            }
+            udf.parts[idx] = Part::Metadata(extents);
+        }
         let fsd = udf.read_block(fsd_ad.lbn, fsd_ad.part)?;
         if tag_id(&fsd) != Some(TAG_FSD) {
             return Err(udf_err("bad file set descriptor"));
@@ -190,11 +211,24 @@ impl<R: Read + Seek> Udf<R> {
     }
 
     fn block_offset(&self, lbn: u32, part: u16) -> Result<u64> {
-        let start = self
-            .part_starts
-            .get(part as usize)
-            .ok_or_else(|| udf_err(format!("bad partition reference {part}")))?;
-        Ok(start + lbn as u64 * self.block)
+        let pos = lbn as u64 * self.block;
+        match self.parts.get(part as usize) {
+            Some(Part::Physical(start)) => Ok(start + pos),
+            Some(Part::Metadata(extents)) => {
+                let mut base = 0;
+                for e in extents {
+                    if pos < base + e.len {
+                        if e.sparse {
+                            return Err(udf_err("block lies in an unrecorded part of the metadata file"));
+                        }
+                        return Ok(e.offset + (pos - base));
+                    }
+                    base += e.len;
+                }
+                Err(udf_err("block lies past the end of the metadata file"))
+            }
+            None => Err(udf_err(format!("bad partition reference {part}"))),
+        }
     }
 
     fn read_block(&mut self, lbn: u32, part: u16) -> Result<Vec<u8>> {

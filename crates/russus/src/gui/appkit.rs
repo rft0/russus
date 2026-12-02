@@ -37,6 +37,7 @@ struct Ui {
     select: Retained<NSButton>,
     summary: Retained<NSTextField>,
     scheme: Retained<NSPopUpButton>,
+    target: Retained<NSTextField>,
     label: Retained<NSTextField>,
     verify: Retained<NSButton>,
     show_all: Retained<NSButton>,
@@ -127,6 +128,15 @@ define_class!(
         #[unsafe(method(toggled:))]
         fn on_toggled(&self, _s: Option<&AnyObject>) {
             self.refresh_drives(true);
+        }
+
+        /// "Target system" follows the partition scheme.
+        #[unsafe(method(schemeChanged:))]
+        fn on_scheme_changed(&self, _s: Option<&AnyObject>) {
+            if let Some(a) = self.ivars().app.borrow().as_ref() {
+                let i = a.ui.scheme.indexOfSelectedItem().max(0) as usize;
+                a.ui.target.setStringValue(&ns(a.ctl.target_system(i)));
+            }
         }
 
         #[unsafe(method(localUser:))]
@@ -268,7 +278,11 @@ impl Delegate {
         caption(text::PARTITION_SCHEME, ix, 160.0, half);
         caption(text::TARGET_SYSTEM, ix + half + 16.0, 160.0, half);
         let scheme = popup(ix, 178.0, half);
-        field(text::TARGET_UEFI, ix + half + 16.0, 180.0, half, false);
+        unsafe {
+            scheme.setTarget(target);
+            scheme.setAction(Some(sel!(schemeChanged:)));
+        }
+        let target_field = field(text::TARGET_BIOS_UEFI, ix + half + 16.0, 180.0, half, false);
         caption(text::VOLUME_LABEL, ix, 212.0, half);
         let label = field("", ix, 232.0, half, true);
         let verify = check(text::VERIFY, ix + half + 16.0, 222.0, half, None);
@@ -309,6 +323,7 @@ impl Delegate {
                 select,
                 summary,
                 scheme,
+                target: target_field,
                 label,
                 verify,
                 show_all,
@@ -407,6 +422,8 @@ impl Delegate {
             a.ui.image.setStringValue(&ns(&a.ctl.image_path().map(|p| p.display().to_string()).unwrap_or_default()));
             a.ui.summary.setStringValue(&ns(&a.ctl.image_summary()));
             a.ui.label.setStringValue(&ns(&a.ctl.default_label()));
+            let i = a.ui.scheme.indexOfSelectedItem().max(0) as usize;
+            a.ui.target.setStringValue(&ns(a.ctl.target_system(i)));
             r.err()
         };
         self.update_enabled();

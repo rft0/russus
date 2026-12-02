@@ -5,8 +5,9 @@ use std::io::{Read, Seek, SeekFrom, Write};
 use std::time::{Duration, Instant};
 
 use crate::blockio::{BlockCache, RawDevice, Slice};
-use crate::image::{fat_label, ImageInfo, Kind, WindowsInfo};
-use crate::partition::{self, Scheme};
+use crate::image::{self, fat_label, ImageInfo, Kind, WindowsInfo};
+use crate::partition::{self, Kind as PartKind, Part, Scheme};
+use crate::{bios, exfat};
 use crate::udf::ExtentReader;
 use crate::unattend::{self, Tweaks};
 use crate::wim;
@@ -30,7 +31,7 @@ impl Stage {
         match self {
             Stage::Preparing => "Preparing",
             Stage::Partitioning => "Partitioning",
-            Stage::Formatting => "Formatting FAT32",
+            Stage::Formatting => "Formatting",
             Stage::Copying => "Copying files",
             Stage::Writing => "Writing image",
             Stage::Finalizing => "Flushing to drive",
@@ -161,6 +162,13 @@ fn split_path(p: &str) -> (&str, &str) {
     }
 }
 
+/// The UEFI:NTFS boot partition (FAT, 1 MiB): a Secure Boot signed boot loader
+/// that loads an NTFS/exFAT driver and starts Windows from the main partition.
+/// From Rufus; see assets/uefi-ntfs.txt.
+const UEFI_NTFS_IMG: &[u8] = include_bytes!("../assets/uefi-ntfs.img");
+
+type Cache<'a> = BlockCache<&'a mut dyn RawDevice>;
+
 fn write_windows(dev: &mut dyn RawDevice, image: &ImageInfo, w: &WindowsInfo, opts: &Options, rep: &mut Reporter) -> Result<()> {
     let size = dev.size();
     let sector = dev.sector_size() as u64;
@@ -172,38 +180,90 @@ fn write_windows(dev: &mut dyn RawDevice, image: &ImageInfo, w: &WindowsInfo, op
             human_size(size)
         )));
     }
+    let exfat = w.needs_exfat();
+    if exfat && sector != 512 {
+        return Err(Error::Unsupported("this image needs exFAT, which russus only supports on drives with 512-byte sectors".into()));
+    }
     let label = fat_label(opts.label.as_deref().unwrap_or(&image.label));
 
     // 1. Wipe old signatures and write the partition table.
     rep.stage(Stage::Partitioning, 0)?;
-    let layout = partition::plan(opts.scheme, size, sector)?;
-    let mut cache = BlockCache::new(dev);
+    let tail = if exfat { UEFI_NTFS_IMG.len() as u64 } else { 0 };
+    let (main, boot) = partition::plan(opts.scheme, size, sector, tail)?;
+    let mut cache: Cache = BlockCache::new(dev);
     zero_range(&mut cache, 0, partition::ALIGN)?;
     zero_range(&mut cache, (size / sector * sector) - partition::ALIGN, partition::ALIGN)?;
-    zero_range(&mut cache, layout.start, partition::ALIGN)?;
-    match opts.scheme {
-        Scheme::Mbr => partition::write_mbr(&mut cache, layout, sector)?,
-        Scheme::Gpt => partition::write_gpt(&mut cache, layout, sector, size, &label)?,
+    zero_range(&mut cache, main.start, partition::ALIGN)?;
+    let mut parts = vec![(Part { layout: main, kind: if exfat { PartKind::ExFat } else { PartKind::Fat32 }, active: true }, label.as_str())];
+    if let Some(b) = boot {
+        parts.push((Part { layout: b, kind: PartKind::Esp, active: false }, "UEFI_NTFS"));
     }
-    rep.log(format!("{} partition table, FAT32 partition of {}", opts.scheme, human_size(layout.len)))?;
+    match opts.scheme {
+        Scheme::Mbr => partition::write_mbr(&mut cache, &parts.iter().map(|p| p.0).collect::<Vec<_>>(), sector)?,
+        Scheme::Gpt => partition::write_gpt(&mut cache, &parts, sector, size)?,
+    }
+    rep.log(format!(
+        "{} partition table, {} partition of {}",
+        opts.scheme,
+        if exfat { "exFAT" } else { "FAT32" },
+        human_size(main.len)
+    ))?;
+    // MBR drives also get a boot loader for PCs in legacy BIOS mode. Not on
+    // exFAT: Windows' BIOS boot manager can't start Windows from exFAT
+    // (tested in QEMU: it hangs after the hand-off), so those drives are UEFI only.
+    if opts.scheme == Scheme::Mbr && !exfat {
+        match bios::install_grub(&mut cache, sector, main.start) {
+            Ok(()) => rep.log("installed the legacy BIOS boot loader")?,
+            Err(e) => rep.log(format!("no legacy BIOS boot: {e}"))?,
+        }
+    }
 
-    // 2. Format.
+    let xml = unattend::build(&opts.tweaks, w.arch);
+    if exfat {
+        let layout = write_exfat_files(&mut cache, image, w, main, sector, &label, xml.as_deref(), rep)?;
+        let b = boot.expect("exFAT layout has a boot partition");
+        cache.seek(SeekFrom::Start(b.start))?;
+        cache.write_all(UEFI_NTFS_IMG)?;
+        rep.log("added the UEFI:NTFS boot partition (needs Secure Boot off for exFAT)")?;
+        rep.stage(Stage::Finalizing, 0)?;
+        cache.sync()?;
+        if opts.verify {
+            verify_exfat_files(&mut cache, image, w, main, &layout, rep)?;
+        }
+    } else {
+        write_fat32_files(&mut cache, image, w, main, sector, &label, xml.as_deref(), opts, rep)?;
+    }
+    rep.log("done")?;
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn write_fat32_files(
+    cache: &mut Cache,
+    image: &ImageInfo,
+    w: &WindowsInfo,
+    main: partition::Layout,
+    sector: u64,
+    label: &str,
+    xml: Option<&str>,
+    opts: &Options,
+    rep: &mut Reporter,
+) -> Result<()> {
     rep.stage(Stage::Formatting, 0)?;
     let mut label11 = [b' '; 11];
     label11[..label.len()].copy_from_slice(label.as_bytes());
     fatfs::format_volume(
-        Slice::new(&mut cache, layout.start, layout.len),
+        Slice::new(&mut *cache, main.start, main.len),
         fatfs::FormatVolumeOptions::new()
             .fat_type(fatfs::FatType::Fat32)
             .bytes_per_sector(sector as u16)
             .volume_label(label11),
     )?;
 
-    // 3. Copy files.
     rep.stage(Stage::Copying, w.total_bytes)?;
     let mut split_report = None;
     {
-        let fs = fatfs::FileSystem::new(Slice::new(&mut cache, layout.start, layout.len), fatfs::FsOptions::new())?;
+        let fs = fatfs::FileSystem::new(Slice::new(&mut *cache, main.start, main.len), fatfs::FsOptions::new())?;
         let root = fs.root_dir();
         let mut buf = vec![0u8; CHUNK];
         for e in &w.files {
@@ -211,12 +271,11 @@ fn write_windows(dev: &mut dyn RawDevice, image: &ImageInfo, w: &WindowsInfo, op
                 root.create_dir(&e.path)?;
                 continue;
             }
-            let src = ExtentReader::for_entry(File::open(&image.path)?, e);
-            if e.path == w.install_image && w.needs_split {
+            let mut src = ExtentReader::for_entry(File::open(&image.path)?, e);
+            if e.path == w.install_image && w.needs_split() {
                 let (dir, name) = split_path(&e.path);
                 let stem = name.rsplit_once('.').map(|(s, _)| s).unwrap_or(name).to_string();
                 rep.log(format!("{} is {}, splitting it for FAT32", e.path, human_size(e.size)))?;
-                let mut src = src;
                 let report = wim::split(
                     &mut src,
                     wim::DEFAULT_PART_SIZE,
@@ -233,7 +292,6 @@ fn write_windows(dev: &mut dyn RawDevice, image: &ImageInfo, w: &WindowsInfo, op
             }
             let mut f = root.create_file(&e.path)?;
             f.truncate()?;
-            let mut src = src;
             loop {
                 let n = src.read(&mut buf)?;
                 if n == 0 {
@@ -244,7 +302,7 @@ fn write_windows(dev: &mut dyn RawDevice, image: &ImageInfo, w: &WindowsInfo, op
             }
             f.flush()?;
         }
-        if let Some(xml) = unattend::build(&opts.tweaks, w.arch) {
+        if let Some(xml) = xml {
             let mut f = root.create_file("autounattend.xml")?;
             f.truncate()?;
             f.write_all(xml.as_bytes())?;
@@ -256,21 +314,19 @@ fn write_windows(dev: &mut dyn RawDevice, image: &ImageInfo, w: &WindowsInfo, op
     }
     rep.finish()?;
 
-    // 4. Flush everything to the hardware.
     rep.stage(Stage::Finalizing, 0)?;
     cache.sync()?;
 
-    // 5. Optionally read everything back.
     if opts.verify {
         rep.stage(Stage::Verifying, w.total_bytes)?;
         cache.flush_and_clear()?;
-        let fs = fatfs::FileSystem::new(Slice::new(&mut cache, layout.start, layout.len), fatfs::FsOptions::new())?;
+        let fs = fatfs::FileSystem::new(Slice::new(&mut *cache, main.start, main.len), fatfs::FsOptions::new())?;
         let root = fs.root_dir();
         let mut a = vec![0u8; 1 << 20];
         let mut b = vec![0u8; 1 << 20];
         for e in w.files.iter().filter(|e| !e.is_dir) {
             let mut src = ExtentReader::for_entry(File::open(&image.path)?, e);
-            if e.path == w.install_image && w.needs_split {
+            if e.path == w.install_image && w.needs_split() {
                 let (dir, stem, report) = split_report.as_ref().unwrap();
                 for (i, &psize) in report.part_sizes.iter().enumerate() {
                     let part = i as u16 + 1;
@@ -309,8 +365,94 @@ fn write_windows(dev: &mut dyn RawDevice, image: &ImageInfo, w: &WindowsInfo, op
         }
         rep.finish()?;
     }
-    rep.log("done")?;
     Ok(())
+}
+
+fn exfat_items(w: &WindowsInfo, xml: Option<&str>) -> Vec<exfat::Item> {
+    let mut items: Vec<exfat::Item> =
+        w.files.iter().map(|e| exfat::Item { path: e.path.clone(), is_dir: e.is_dir, size: e.size }).collect();
+    if let Some(x) = xml {
+        items.push(exfat::Item { path: "autounattend.xml".into(), is_dir: false, size: x.len() as u64 });
+    }
+    items
+}
+
+#[allow(clippy::too_many_arguments)]
+fn write_exfat_files(
+    cache: &mut Cache,
+    image: &ImageInfo,
+    w: &WindowsInfo,
+    main: partition::Layout,
+    sector: u64,
+    label: &str,
+    xml: Option<&str>,
+    rep: &mut Reporter,
+) -> Result<exfat::Layout> {
+    rep.stage(Stage::Formatting, 0)?;
+    if let image::Layout::ExFat { file } = &w.layout {
+        rep.log(format!("{file} is larger than 4 GiB and can't be split, using exFAT"))?;
+    }
+    let items = exfat_items(w, xml);
+    let layout = exfat::Layout::build(&items, main.len, sector as u32, main.start / sector, label)?;
+    let mut vol = Slice::new(&mut *cache, main.start, main.len);
+    layout.write_metadata(&mut vol)?;
+
+    rep.stage(Stage::Copying, w.total_bytes)?;
+    let mut buf = vec![0u8; CHUNK];
+    for (i, e) in w.files.iter().enumerate() {
+        let Some(off) = layout.data_offset(i) else { continue };
+        let mut src = ExtentReader::for_entry(File::open(&image.path)?, e);
+        vol.seek(SeekFrom::Start(off))?;
+        loop {
+            let n = src.read(&mut buf)?;
+            if n == 0 {
+                break;
+            }
+            vol.write_all(&buf[..n])?;
+            rep.add(n as u64)?;
+        }
+    }
+    if let Some(x) = xml {
+        let off = layout.data_offset(items.len() - 1).expect("autounattend.xml has data");
+        vol.seek(SeekFrom::Start(off))?;
+        vol.write_all(x.as_bytes())?;
+        rep.log("added autounattend.xml with the selected Windows tweaks")?;
+    }
+    rep.finish()?;
+    Ok(layout)
+}
+
+/// Reads every file back from where the exFAT layout put it.
+fn verify_exfat_files(
+    cache: &mut Cache,
+    image: &ImageInfo,
+    w: &WindowsInfo,
+    main: partition::Layout,
+    layout: &exfat::Layout,
+    rep: &mut Reporter,
+) -> Result<()> {
+    rep.stage(Stage::Verifying, w.total_bytes)?;
+    cache.flush_and_clear()?;
+    let mut vol = Slice::new(&mut *cache, main.start, main.len);
+    let mut a = vec![0u8; 1 << 20];
+    let mut b = vec![0u8; 1 << 20];
+    for (i, e) in w.files.iter().enumerate() {
+        let Some(off) = layout.data_offset(i) else { continue };
+        let mut src = ExtentReader::for_entry(File::open(&image.path)?, e);
+        vol.seek(SeekFrom::Start(off))?;
+        let mut left = e.size;
+        while left > 0 {
+            let n = left.min(a.len() as u64) as usize;
+            vol.read_exact(&mut a[..n])?;
+            src.read_exact(&mut b[..n])?;
+            if a[..n] != b[..n] {
+                return Err(Error::Verify(format!("{} differs from the image", e.path)));
+            }
+            left -= n as u64;
+            rep.add(n as u64)?;
+        }
+    }
+    rep.finish()
 }
 
 fn write_raw(dev: &mut dyn RawDevice, image: &ImageInfo, opts: &Options, rep: &mut Reporter) -> Result<()> {
