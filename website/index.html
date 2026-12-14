@@ -1,55 +1,160 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="light dark">
-<title>russus</title>
-<meta name="description" content="Make a bootable Windows USB drive from Windows, Linux or macOS.">
-<link rel="icon" type="image/png" href="img/icon-32.png">
+<title>russus: make a Windows USB drive on Windows, Linux or macOS</title>
+<meta name="description" content="Free, open source app that writes a Windows 10 or 11 ISO to a bootable USB drive. Runs on Windows, Linux and macOS, splits large install.wim files and can skip the TPM and Microsoft account requirements.">
+<link rel="canonical" href="https://russus.rafet.dev/">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#131315">
+
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="64x64" href="img/icon-64.png">
+<link rel="apple-touch-icon" href="img/apple-touch-icon.png">
+<link rel="manifest" href="site.webmanifest">
+<link rel="alternate" type="text/plain" title="llms.txt" href="llms.txt">
+
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="russus">
+<meta property="og:url" content="https://russus.rafet.dev/">
+<meta property="og:title" content="Make a Windows USB drive on Windows, Linux or macOS">
+<meta property="og:description" content="Pick a drive, pick an ISO, press Start. Free and open source.">
+<meta property="og:image" content="https://russus.rafet.dev/img/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="The russus window next to the words: Make a Windows USB drive on Windows, Linux or macOS">
+<meta name="twitter:card" content="summary_large_image">
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:ital,wght@0,400..600;1,400&family=Literata:opsz,wght@7..72,500..600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "russus",
+  "url": "https://russus.rafet.dev/",
+  "description": "Writes a Windows 10 or 11 ISO to a bootable USB drive from Windows, Linux or macOS.",
+  "applicationCategory": "UtilitiesApplication",
+  "operatingSystem": "Windows, Linux, macOS",
+  "image": "https://russus.rafet.dev/img/og.png",
+  "screenshot": "https://russus.rafet.dev/img/app.png",
+  "downloadUrl": "https://github.com/rft0/russus/releases/latest",
+  "sameAs": "https://github.com/rft0/russus",
+  "license": "https://www.gnu.org/licenses/gpl-3.0.html",
+  "isAccessibleForFree": true,
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+}
+</script>
 </head>
 <body>
-<main>
+<div class="page">
 
-<header>
-  <img class="icon" src="img/icon-64.png" alt="" width="32" height="32">
-  <h1>russus</h1>
+<header class="top">
+  <a class="name" href="./"><img src="img/icon-64.png" alt="" width="32" height="32">russus</a>
+  <nav aria-label="Main">
+    <a href="#download">Download</a>
+    <a href="#use">How to use it</a>
+    <a href="https://github.com/rft0/russus">Source code</a>
+  </nav>
 </header>
 
-<p class="lead">Make a bootable Windows USB drive from Windows, Linux or macOS.</p>
+<main>
 
-<p>Pick a USB drive and a Windows 10 or 11 ISO, click Start. russus partitions and formats the drive, copies the installer and splits <code>install.wim</code> when it's too big for FAT32. It can also skip the Windows 11 TPM, Secure Boot and online account checks.</p>
+<section class="hero">
+  <div>
+    <h1>Make a Windows USB drive on Windows, Linux or macOS</h1>
+    <p class="lead">Pick a drive, pick a Windows 10 or 11 ISO and press Start. russus is free and open source.</p>
+    <div class="actions">
+      <a class="button primary" id="get" href="https://github.com/rft0/russus/releases/latest/download/russus-windows-x64.exe">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>
+        <span>Download for Windows</span>
+      </a>
+      <a class="button" id="others" href="#download">Other systems</a>
+    </div>
+  </div>
+  <img class="shot" src="img/app.png" width="552" height="674" alt="The russus window with a Windows 11 ISO selected, the partition scheme set to MBR and two Windows setup options turned on">
+</section>
 
-<picture>
-  <source srcset="img/screenshot-dark.png" media="(prefers-color-scheme: dark)">
-  <img class="shot" src="img/screenshot-light.png" alt="The russus window with a Windows 11 image selected" width="550" height="673">
-</picture>
+<section class="part" id="download">
+  <h2>Download</h2>
+  <ul class="rows">
+    <li>
+      <div><strong>Windows</strong><small>Windows 10 or 11, 64-bit. No installation.</small></div>
+      <a class="button small" href="https://github.com/rft0/russus/releases/latest/download/russus-windows-x64.exe" aria-label="Download russus for Windows">russus-windows-x64.exe</a>
+    </li>
+    <li>
+      <div><strong>Linux</strong><small>64-bit, built on Ubuntu 24.04. Needs GTK 4 and polkit.</small></div>
+      <a class="button small" href="https://github.com/rft0/russus/releases/latest/download/russus-linux-x64.tar.gz" aria-label="Download russus for Linux">russus-linux-x64.tar.gz</a>
+    </li>
+    <li>
+      <div><strong>macOS</strong><small>Apple Silicon and Intel. Not notarized, so macOS blocks the first start. Allow it under System Settings, Privacy &amp; Security.</small></div>
+      <a class="button small" href="https://github.com/rft0/russus/releases/latest/download/russus-macos.dmg" aria-label="Download russus for macOS">russus-macos.dmg</a>
+    </li>
+  </ul>
+</section>
 
-<h2>Download</h2>
+<section class="part" id="use">
+  <h2>How to use it</h2>
+  <ol class="steps">
+    <li>Plug in a USB drive with enough space for the ISO, usually 16 GB. Everything on it will be erased.</li>
+    <li>Open russus and choose the drive under Device. The disk your system runs from is never listed.</li>
+    <li>Press Select and choose the ISO, or drop the file on the window.</li>
+    <li>Choose the Windows options you want and press Start.</li>
+    <li>Check the name and size of the drive, confirm, and allow administrator access.</li>
+    <li>When the status says Done, start the other PC from the USB drive.</li>
+  </ol>
+</section>
 
-<p class="note"><a href="https://github.com/rft0/russus/releases">All releases</a></p>
-
-<table>
-  <tr><td>Windows x64</td><td><a class="file" href="https://github.com/rft0/russus/releases/latest/download/russus-windows-x64.exe">russus-windows-x64.exe</a></td></tr>
-  <tr><td>Linux x64</td><td><a class="file" href="https://github.com/rft0/russus/releases/latest/download/russus-linux-x64.tar.gz">russus-linux-x64.tar.gz</a></td></tr>
-  <tr><td>macOS</td><td><a class="file" href="https://github.com/rft0/russus/releases/latest/download/russus-macos.dmg">russus-macos.dmg</a></td></tr>
-</table>
-
-<h2>Usage</h2>
-
-<ol>
-  <li>Plug in a USB drive of 8 GB or more. Everything on it will be erased.</li>
-  <li>Open russus and pick the drive under Device.</li>
-  <li>Click Select and choose a Windows ISO, or drop the file onto the window.</li>
-  <li>Change the Windows options if you want, then click Start.</li>
-  <li>Confirm, enter your administrator password, and wait until the status says Done.</li>
-</ol>
+<section class="part" id="features">
+  <h2>What it does</h2>
+  <div class="facts">
+    <div>
+      <h3>Fits large ISOs on FAT32</h3>
+      <p>FAT32 cannot hold files over 4 GB, and <code>install.wim</code> is often larger. russus splits it into parts that Windows Setup can read.</p>
+    </div>
+    <div>
+      <h3>Starts on new and old PCs</h3>
+      <p>Drives boot with UEFI. With the MBR partition scheme they also boot on PCs that only have a BIOS.</p>
+    </div>
+    <div>
+      <h3>Skips Windows 11 requirements</h3>
+      <p>Optional: no TPM, Secure Boot or 4 GB memory check, no Microsoft account, and a local user created for you.</p>
+    </div>
+    <div>
+      <h3>Writes other images too</h3>
+      <p>Linux ISOs and disk images are copied to the drive as they are. russus can read everything back to verify it.</p>
+    </div>
+  </div>
+</section>
 
 </main>
+</div>
 
-<footer>
-  <a href="https://github.com/rft0/russus">Source on GitHub</a> · GPL-3.0
-</footer>
+<script>
+  // Offer the right file for this system; without a match, go to the list.
+  (function () {
+    var base = "https://github.com/rft0/russus/releases/latest/download/";
+    var ua = navigator.userAgent;
+    var mobile = /Android|iPhone|iPad|Mobile/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+    var link = document.getElementById("get");
+    var label = link.querySelector("span");
+    if (mobile || !/Windows|Macintosh|Linux/.test(ua)) {
+      link.href = "#download";
+      label.textContent = "See downloads";
+      document.getElementById("others").hidden = true;
+    } else if (/Macintosh/.test(ua)) {
+      link.href = base + "russus-macos.dmg";
+      label.textContent = "Download for macOS";
+    } else if (/Linux/.test(ua)) {
+      link.href = base + "russus-linux-x64.tar.gz";
+      label.textContent = "Download for Linux";
+    }
+  })();
+</script>
 </body>
 </html>

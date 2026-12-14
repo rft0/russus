@@ -1,0 +1,43 @@
+# russus
+
+> Free, open source desktop app (GPL-3.0-or-later, written in Rust) that writes a Windows 10 or 11 installer ISO to a bootable USB drive. It runs on Windows, Linux and macOS with a native window on each.
+
+russus creates the partition table, the file system and the files on the drive itself, so it needs no formatting tools from the operating system. Writing erases the whole drive. There is no command line version.
+
+## Download
+
+These links always point to the newest release:
+
+- [Windows, 64-bit](https://github.com/rft0/russus/releases/latest/download/russus-windows-x64.exe): single file for Windows 10 or 11, no installation
+- [Linux, 64-bit](https://github.com/rft0/russus/releases/latest/download/russus-linux-x64.tar.gz): built on Ubuntu 24.04, needs GTK 4 and polkit
+- [macOS](https://github.com/rft0/russus/releases/latest/download/russus-macos.dmg): Apple Silicon and Intel. Not notarized, so macOS blocks the first start until it is allowed under System Settings, Privacy & Security
+
+## How to use it
+
+1. Plug in a USB drive with enough space for the ISO, usually 16 GB. Everything on it will be erased.
+2. Open russus and choose the drive under Device. The disk the system runs from is never listed.
+3. Press Select and choose the ISO, or drop the file on the window.
+4. Choose the Windows options and press Start.
+5. Check the name and size of the drive, confirm, and allow administrator access.
+6. When the status says Done, start the other PC from the USB drive.
+
+## What it does
+
+- Splits `install.wim` files over 4 GB into `install.swm` parts, because FAT32 cannot hold larger files. Windows Setup reads the parts.
+- Uses exFAT with a UEFI:NTFS boot partition when a file over 4 GB cannot be split, such as a solid-compressed `install.esd`.
+- Offers the MBR and GPT partition schemes. Drives boot with UEFI. MBR drives on FAT32 also boot on PCs with a legacy BIOS.
+- Can skip the Windows 11 checks for TPM 2.0, Secure Boot and 4 GB of memory, skip the Microsoft account, create a local account, and skip the privacy questions.
+- Copies Linux ISOs and other disk images to the drive byte for byte.
+- Can read everything back after writing to verify it.
+
+## Limits
+
+- Drives that use exFAT boot with UEFI only and need Secure Boot turned off.
+- Legacy BIOS boot and exFAT need a drive with 512-byte sectors, which nearly all USB drives have.
+
+## More
+
+- [Source code](https://github.com/rft0/russus)
+- [README](https://raw.githubusercontent.com/rft0/russus/master/README.md): drive layouts, code structure, how to build it
+- [All releases](https://github.com/rft0/russus/releases)
+- [Report a problem](https://github.com/rft0/russus/issues)
